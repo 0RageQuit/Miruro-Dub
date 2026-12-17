@@ -463,7 +463,7 @@ var MiruroDub = (() => {
         try {
           return await Promise.race([(async () => {
             const r = await fetch(url, { headers });
-            if (r.status >= 400) throw Error("HTTP " + r.status);
+            if (r.status >= 400) throw Error((url.startsWith(site) ? "Miruro" : "AniZip") + " HTTP " + r.status);
             return (await r.text()).trim();
           })(), new Promise((_, reject) => {
             timer = setTimeout(() => reject(Error("timeout")), 8e3);
@@ -491,26 +491,46 @@ var MiruroDub = (() => {
       }
       async function getStreams(tmdbId, mediaType, season, episode) {
         try {
+          mediaType = String(mediaType).toLowerCase();
+          if (mediaType === "series") mediaType = "tv";
+          tmdbId = String(tmdbId).replace(/^tmdb[:/]/, "").split(":")[0];
           const movie = mediaType === "movie";
           if (!/^\d+$/.test(String(tmdbId)) || !movie && mediaType !== "tv") return [];
-          const map = JSON.parse(await read("https://api.ani.zip/mappings?themoviedb_id=" + tmdbId, {}));
-          const m = map.mappings || {}, anilistId = Number(m.anilist_id);
+          let map = JSON.parse(await read("https://api.ani.zip/mappings?themoviedb_id=" + tmdbId, {}));
+          const m = map.mappings || {};
+          let anilistId = Number(m.anilist_id);
           if (!anilistId || String(m.themoviedb_id) !== String(tmdbId) || movie !== /^movie$/i.test(m.type)) return [];
           let number = 1;
           if (!movie) {
             const eps = map.episodes || {};
             const key = Object.keys(eps).find((k) => /^\d+$/.test(k) && +eps[k].seasonNumber === +(season || 1) && +eps[k].episodeNumber === +episode);
-            if (!key) return [];
-            number = +key;
+            const n = Number(episode), sn = Number(season == null ? 1 : season);
+            if (!Number.isInteger(n) || n < 1 || !Number.isInteger(sn) || sn < 1) return [];
+            const sequel = { "1429:2": 20958, "95479:2": 145064, "85937:2": 129874, "85937:3": 142329, "85937:4": 145139, "85937:5": 166240 }[tmdbId + ":" + sn];
+            if (sequel) {
+              anilistId = sequel;
+              number = n;
+            } else if (key) number = +key;
+            else if (sn === 1 && eps[n] && eps[n].seasonNumber == null && Number(eps[n].episode || n) === n) number = n;
+            else {
+              console.log("Miruro Dub: no episode mapping");
+              return [];
+            }
           }
-          const providers = (await pipe("episodes", { anilistId })).providers || {};
+          const payload = await pipe("episodes", { anilistId });
+          const providers = payload.providers || {};
+          if (!Object.keys(providers).length) {
+            console.log("Miruro Dub: no providers in response");
+            return [];
+          }
           const refs = [];
           for (const provider of Object.keys(providers)) {
-            const ep = providers[provider].episodes || {};
+            const ep = (providers[provider] || {}).episodes || {};
             if (!Array.isArray(ep.dub)) continue;
             const row = ep.dub.find((x2) => x2 && +x2.number === number && x2.id && !wrong(x2));
             if (row) refs.push({ provider, id: String(row.id) });
           }
+          if (!refs.length) console.log("Miruro Dub: no dub for episode " + number);
           const groups = await Promise.all(refs.slice(0, 5).map(async ({ provider, id }) => {
             try {
               let episodeId = encode(id);
@@ -520,7 +540,7 @@ var MiruroDub = (() => {
               }
               const data = await pipe("sources", { episodeId, provider, category: "dub", anilistId });
               if (wrong(data)) return [];
-              let rows = data.sources || data;
+              let rows = data.sources || data.source || data;
               if (!Array.isArray(rows)) rows = [rows];
               const results = [];
               for (const x2 of rows) {
@@ -531,7 +551,8 @@ var MiruroDub = (() => {
                 results.push({ name: "Miruro Dub", title: "English Dub \u2022 " + provider + " \u2022 " + quality, url, quality, headers: { Referer: site + "/", Origin: site } });
               }
               return results;
-            } catch (_) {
+            } catch (err2) {
+              console.log("Miruro Dub sources: " + err2.message);
               return [];
             }
           }));
