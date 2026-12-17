@@ -1,11 +1,11 @@
 {
   "name":"Miruro Dub Only",
   "author":"Unofficial",
-  "version":"0.1.0",
+  "version":"0.1.1",
   "scrapers":[{
     "id":"mirurodubonly","name":"Miruro Dub","author":"Unofficial",
     "description":"Experimental. English dub results only from Miruro. No sub fallback.",
-    "version":"0.1.0","supportedTypes":["movie","tv"],"filename":"miruro.js",
+    "version":"0.1.1","supportedTypes":["movie","tv"],"filename":"miruro.js",
     "formats":["m3u8","mp4"],"contentLanguage":["en"],"enabled":true
   }]
 }
